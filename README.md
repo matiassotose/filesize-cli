@@ -6,19 +6,32 @@ A lightweight, zero-dependency command-line tool to analyze disk usage, written 
 
 ## Algorithms and Design Decisions
 
-To meet the goal of being "as lightweight and fast as possible", the following algorithms and data structures were selected:
+To meet the goal of being "as lightweight and fast as possible" while handling millions of files safely, the following algorithms and data structures were selected:
 
-1.  **Min-Heap for Top-N Selection**:
-    *   **Why**: Instead of storing all files in memory and sorting them at the end ($O(M \log M)$), we maintain a fixed-size Min-Heap of size $N$ (e.g., 10 elements).
-    *   **Complexity**: $O(M \log N)$ time, $O(1)$ auxiliary memory (only storing N elements). This allows scanning millions of files with negligible RAM usage.
+### 1. Default Mode (Top-N Analysis)
+*   **Structure**: Min-Heap (Priority Queue).
+*   **Why**: Instead of storing all files in memory and sorting them at the end ($O(M \log M)$), we maintain a fixed-size Min-Heap of size $N$.
+*   **Complexity**:
+    *   **Time**: $O(M \log N)$, where $M$ is total files and $N$ is the limit (e.g., 10).
+    *   **Memory**: $O(1)$ (Constant). We only store $N$ elements in RAM. Scanning 100 files or 100 million files uses the same tiny amount of memory (~few KB).
 
-2.  **Streaming Traversal (`filepath.WalkDir`)**:
-    *   **Why**: Go's `WalkDir` avoids unnecessary `lstat` system calls by reusing directory entry information (`DirEntry`). It is significantly faster and lighter than the old `filepath.Walk` or manual recursive implementations.
-    *   **Memory**: Minimal and constant stack usage, avoiding deep recursion that could overflow the stack in very deep file systems.
+### 2. `-all` Mode (Process Everything)
+*   **Structure**: Spill-to-Disk (Temporary File).
+*   **Why**: When processing **all** matching files (e.g., to delete them), storing millions of file paths in a slice would consume massive amounts of RAM ($O(M)$).
+*   **Solution**: We stream found files to a temporary binary file on disk (using `encoding/gob`) as they are found.
+*   **Complexity**:
+    *   **Time**: Slightly higher I/O due to writing/reading the temp file, but avoids swap thrashing.
+    *   **Memory**: $O(1)$ (Constant). We never load the full list into RAM. We read the temp file line-by-line for display and deletion.
 
-3.  **Hash-Map Grouping (`map[string]int64`)**:
-    *   **Why**: For folder grouping, we use a hash map to accumulate sizes in real-time.
-    *   **Efficiency**: Constant time insertion and update $O(1)$. Only directory paths containing files are stored, optimizing memory usage compared to full object trees.
+### 3. File Traversal
+*   **Method**: `filepath.WalkDir` (Streaming).
+*   **Why**: Go's `WalkDir` is superior to `Walk` because it avoids unnecessary `lstat` system calls by reusing directory entry information.
+*   **Memory**: Uses minimal stack space, avoiding recursion depth issues typical in other languages.
+
+### 4. Folder Grouping
+*   **Structure**: Hash Map (`map[string]int64`).
+*   **Why**: To accumulate sizes per folder in real-time.
+*   **Efficiency**: $O(1)$ insertion. We only store paths for directories containing files, which is much lighter than building a full file system tree in memory.
 
 ## Usage
 
@@ -53,7 +66,7 @@ Group by folder (sums the size of direct files):
 ./filesize-cli -group
 ```
 
-### Delete Files (New!)
+### Delete Files
 
 To delete the files found (works in combination with `-ext` and `-n`):
 ```bash
