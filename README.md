@@ -2,41 +2,53 @@
 
 A lightweight, zero-dependency command-line tool to analyze disk usage, written in Go.
 
-## Algoritmos y Decisiones de Diseño
+*Para leer la documentación en Español, consulte [README_ES.md](README_ES.md)*
 
-Para cumplir con el objetivo de ser "lo más ligero y rápido posible", se han seleccionado los siguientes algoritmos y estructuras de datos:
+## Algorithms and Design Decisions
 
-1.  **Min-Heap (Montículo de Mínimos) para Top-N**:
-    *   **Por qué**: En lugar de almacenar todos los archivos en memoria y ordenarlos al final ($O(M \log M)$), mantenemos una estructura de montículo de tamaño fijo $N$ (ej. 10 elementos).
-    *   **Complejidad**: $O(M \log N)$ en tiempo, $O(1)$ en memoria auxiliar (solo guardamos N elementos). Esto permite escanear millones de archivos con un consumo de RAM despreciable.
+To meet the goal of being "as lightweight and fast as possible", the following algorithms and data structures were selected:
+
+1.  **Min-Heap for Top-N Selection**:
+    *   **Why**: Instead of storing all files in memory and sorting them at the end ($O(M \log M)$), we maintain a fixed-size Min-Heap of size $N$ (e.g., 10 elements).
+    *   **Complexity**: $O(M \log N)$ time, $O(1)$ auxiliary memory (only storing N elements). This allows scanning millions of files with negligible RAM usage.
 
 2.  **Streaming Traversal (`filepath.WalkDir`)**:
-    *   **Por qué**: La función `WalkDir` de Go evita llamadas al sistema `lstat` innecesarias al reutilizar la información del directorio (`DirEntry`). Es significativamente más rápida y ligera que la antigua `filepath.Walk` o implementaciones recursivas manuales.
-    *   **Memoria**: Uso de stack mínimo y constante, evitando la recursión profunda que podría desbordar la pila en sistemas de archivos muy profundos.
+    *   **Why**: Go's `WalkDir` avoids unnecessary `lstat` system calls by reusing directory entry information (`DirEntry`). It is significantly faster and lighter than the old `filepath.Walk` or manual recursive implementations.
+    *   **Memory**: Minimal and constant stack usage, avoiding deep recursion that could overflow the stack in very deep file systems.
 
-3.  **Agrupación Hash-Map (`map[string]int64`)**:
-    *   **Por qué**: Para agrupar por carpetas, utilizamos un mapa hash para acumular tamaños en tiempo real.
-    *   **Eficiencia**: Inserción y actualización en tiempo constante $O(1)$. Solo se almacenan las rutas de los directorios que contienen archivos, optimizando el uso de memoria frente a árboles de objetos completos.
+3.  **Hash-Map Grouping (`map[string]int64`)**:
+    *   **Why**: For folder grouping, we use a hash map to accumulate sizes in real-time.
+    *   **Efficiency**: Constant time insertion and update $O(1)$. Only directory paths containing files are stored, optimizing memory usage compared to full object trees.
 
-## Uso
+## Usage
 
-### Compilar
+### Build
 ```bash
 go build -o filesize-cli main.go
+# Or using make
+make build
 ```
 
-### Ejecutar
-Analizar el directorio actual (top 10 archivos):
+### Run
+
+Analyze the current directory (top 10 files):
 ```bash
 ./filesize-cli
 ```
 
-Analizar una ruta específica y mostrar top 20:
+Analyze a specific path and show top 20:
 ```bash
 ./filesize-cli -path /var/log -n 20
 ```
 
-Agrupar por carpetas (suma el tamaño de archivos directos):
+Filter by extension (e.g., only video files or logs):
+```bash
+./filesize-cli -ext .mp4,.mkv,.avi
+# Case-insensitive
+./filesize-cli -ext .Log
+```
+
+Group by folder (sums the size of direct files):
 ```bash
 ./filesize-cli -group
 ```

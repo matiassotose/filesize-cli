@@ -65,11 +65,22 @@ func main() {
 	dirPtr := flag.String("path", ".", "Directorio a analizar")
 	nPtr := flag.Int("n", 10, "Número de items a mostrar")
 	groupPtr := flag.Bool("group", false, "Agrupar por carpetas (suma el tamaño total)")
+	extPtr := flag.String("ext", "", "Filtrar por extensión (separadas por coma, ej: .log,.mp4)")
 	flag.Parse()
 
 	rootDir := *dirPtr
 	topN := *nPtr
 	groupByFolder := *groupPtr
+	extensions := *extPtr
+
+	// Parse extensions into a map for O(1) lookup
+	allowedExts := make(map[string]bool)
+	if extensions != "" {
+		parts := strings.Split(extensions, ",")
+		for _, ext := range parts {
+			allowedExts[strings.ToLower(strings.TrimSpace(ext))] = true
+		}
+	}
 
 	// Validation
 	info, err := os.Stat(rootDir)
@@ -100,6 +111,14 @@ func main() {
 			return nil
 		}
 		if !d.IsDir() {
+			// Extension Filter
+			if len(allowedExts) > 0 {
+				ext := strings.ToLower(filepath.Ext(path))
+				if !allowedExts[ext] {
+					return nil
+				}
+			}
+
 			info, err := d.Info()
 			if err != nil {
 				return nil
