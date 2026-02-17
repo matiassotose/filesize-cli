@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"container/heap"
+	"embed"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -16,69 +17,32 @@ import (
 
 // --- Configuration & i18n ---
 
+//go:embed locales/*.json
+var localeFS embed.FS
+
 type Config struct {
 	Language string `json:"language"`
 }
 
-var currentLang = "en"
+var currentMessages map[string]string
 
-var messages = map[string]map[string]string{
-	"en": {
-		"analyzing":          "Analyzing '%s'...\n",
-		"error_access":       "Error accessing '%s': %v\n",
-		"not_dir":            "'%s' is not a directory\n",
-		"error_walk":         "Error walking: %v\n",
-		"report_header":      "\n--- Final Report ---\n",
-		"scanned_files":      "Scanned files: %d\n",
-		"total_size":         "Total size: %s\n",
-		"time":               "Time: %s\n\n",
-		"top_files":          "Top %d Largest Files:\n",
-		"top_folders":        "Top %d Largest Folders:\n",
-		"header_size":        "SIZE",
-		"header_path":        "PATH",
-		"delete_warning":     "\nWARNING: Are you sure you want to DELETE these %d files?\nThis action is irreversible. Type '%s' (uppercase) to confirm: ",
-		"delete_confirm_key": "YES",
-		"deleting":           "\nDeleting files...",
-		"deleted":            "Deleted: %s\n",
-		"delete_error":       "Error deleting '%s': %v\n",
-		"delete_complete":    "\nOperation complete. %d files deleted.\n",
-		"cancelled":          "Operation cancelled.",
-		"delete_group_error": "Error: The -delete option is not allowed in group mode (-group) for safety.",
-		"confirm_prompt":     "Type '%s' to confirm: ",
-	},
-	"es": {
-		"analyzing":          "Analizando '%s'...\n",
-		"error_access":       "Error accediendo a '%s': %v\n",
-		"not_dir":            "'%s' no es un directorio\n",
-		"error_walk":         "Error al recorrer: %v\n",
-		"report_header":      "\n--- Reporte Final ---\n",
-		"scanned_files":      "Archivos escaneados: %d\n",
-		"total_size":         "Tamaño total: %s\n",
-		"time":               "Tiempo: %s\n\n",
-		"top_files":          "Top %d Archivos más pesados:\n",
-		"top_folders":        "Top %d Carpetas más pesadas:\n",
-		"header_size":        "TAMAÑO",
-		"header_path":        "RUTA",
-		"delete_warning":     "\nADVERTENCIA: ¿Estás seguro de que quieres ELIMINAR estos %d archivos?\nEsta acción es irreversible. Escribe '%s' (mayúsculas) para confirmar: ",
-		"delete_confirm_key": "SI",
-		"deleting":           "\nEliminando archivos...",
-		"deleted":            "Eliminado: %s\n",
-		"delete_error":       "Error al eliminar '%s': %v\n",
-		"delete_complete":    "\nOperación completada. %d archivos eliminados.\n",
-		"cancelled":          "Operación cancelada.",
-		"delete_group_error": "Error: La opción -delete no está permitida en modo agrupación (-group) por seguridad.",
-		"confirm_prompt":     "Escribe '%s' para confirmar: ",
-	},
+func loadMessages(lang string) {
+	// Intentar cargar el archivo de idioma solicitado
+	content, err := localeFS.ReadFile(fmt.Sprintf("locales/%s.json", lang))
+	if err != nil {
+		// Fallback a inglés si falla (ej. idioma no existe)
+		content, _ = localeFS.ReadFile("locales/en.json")
+	}
+
+	if len(content) > 0 {
+		json.Unmarshal(content, &currentMessages)
+	}
 }
 
 func getMsg(key string, args ...interface{}) string {
-	langMap, ok := messages[currentLang]
+	msg, ok := currentMessages[key]
 	if !ok {
-		langMap = messages["en"]
-	}
-	msg, ok := langMap[key]
-	if !ok {
-		return key
+		return key // Devuelve la clave si no encuentra traducción
 	}
 	if len(args) > 0 {
 		return fmt.Sprintf(msg, args...)
@@ -87,21 +51,20 @@ func getMsg(key string, args ...interface{}) string {
 }
 
 func loadConfig() {
-	file, err := os.Open("config.json")
-	if err != nil {
-		// If config file doesn't exist, default to English
-		return
-	}
-	defer file.Close()
+	// Default language
+	lang := "en"
 
-	var config Config
-	decoder := json.NewDecoder(file)
-	err = decoder.Decode(&config)
-	if err == nil && config.Language != "" {
-		if _, ok := messages[config.Language]; ok {
-			currentLang = config.Language
+	file, err := os.Open("config.json")
+	if err == nil {
+		defer file.Close()
+		var config Config
+		decoder := json.NewDecoder(file)
+		if decoder.Decode(&config) == nil && config.Language != "" {
+			lang = config.Language
 		}
 	}
+
+	loadMessages(lang)
 }
 
 // --- Min-Heap Implementation for Top-N Files ---
@@ -153,7 +116,7 @@ func formatBytes(b int64) string {
 }
 
 func main() {
-	// Load config first to determine language
+	// Load config and messages first
 	loadConfig()
 
 	// Flags

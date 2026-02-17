@@ -1,0 +1,23 @@
+{
+  "analyzing": "Analyzing '%s'...\n",
+  "error_access": "Error accessing '%s': %v\n",
+  "not_dir": "'%s' is not a directory\n",
+  "error_walk": "Error walking: %v\n",
+  "report_header": "\n--- Final Report ---\n",
+  "scanned_files": "Scanned files: %d\n",
+  "total_size": "Total size: %s\n",
+  "time": "Time: %s\n\n",
+  "top_files": "Top %d Largest Files:\n",
+  "top_folders": "Top %d Largest Folders:\n",
+  "header_size": "SIZE",
+  "header_path": "PATH",
+  "delete_warning": "\nWARNING: Are you sure you want to DELETE these %d files?\nThis action is irreversible. Type '%s' (uppercase) to confirm: ",
+  "delete_confirm_key": "YES",
+  "deleting": "\nDeleting files...",
+  "deleted": "Deleted: %s\n",
+  "delete_error": "Error deleting '%s': %v\n",
+  "delete_complete": "\nOperation complete. %d files deleted.\n",
+  "cancelled": "Operation cancelled.",
+  "delete_group_error": "Error: The -delete option is not allowed in group mode (-group) for safety.",
+  "confirm_prompt": "Type '%s' to confirm: "
+}
