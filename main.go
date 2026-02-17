@@ -1,7 +1,9 @@
 package main
 
 import (
+	"bufio"
 	"container/heap"
+	"encoding/json"
 	"flag"
 	"fmt"
 	"io/fs"
@@ -11,6 +13,96 @@ import (
 	"strings"
 	"time"
 )
+
+// --- Configuration & i18n ---
+
+type Config struct {
+	Language string `json:"language"`
+}
+
+var currentLang = "en"
+
+var messages = map[string]map[string]string{
+	"en": {
+		"analyzing":          "Analyzing '%s'...\n",
+		"error_access":       "Error accessing '%s': %v\n",
+		"not_dir":            "'%s' is not a directory\n",
+		"error_walk":         "Error walking: %v\n",
+		"report_header":      "\n--- Final Report ---\n",
+		"scanned_files":      "Scanned files: %d\n",
+		"total_size":         "Total size: %s\n",
+		"time":               "Time: %s\n\n",
+		"top_files":          "Top %d Largest Files:\n",
+		"top_folders":        "Top %d Largest Folders:\n",
+		"header_size":        "SIZE",
+		"header_path":        "PATH",
+		"delete_warning":     "\nWARNING: Are you sure you want to DELETE these %d files?\nThis action is irreversible. Type '%s' (uppercase) to confirm: ",
+		"delete_confirm_key": "YES",
+		"deleting":           "\nDeleting files...",
+		"deleted":            "Deleted: %s\n",
+		"delete_error":       "Error deleting '%s': %v\n",
+		"delete_complete":    "\nOperation complete. %d files deleted.\n",
+		"cancelled":          "Operation cancelled.",
+		"delete_group_error": "Error: The -delete option is not allowed in group mode (-group) for safety.",
+		"confirm_prompt":     "Type '%s' to confirm: ",
+	},
+	"es": {
+		"analyzing":          "Analizando '%s'...\n",
+		"error_access":       "Error accediendo a '%s': %v\n",
+		"not_dir":            "'%s' no es un directorio\n",
+		"error_walk":         "Error al recorrer: %v\n",
+		"report_header":      "\n--- Reporte Final ---\n",
+		"scanned_files":      "Archivos escaneados: %d\n",
+		"total_size":         "Tamaño total: %s\n",
+		"time":               "Tiempo: %s\n\n",
+		"top_files":          "Top %d Archivos más pesados:\n",
+		"top_folders":        "Top %d Carpetas más pesadas:\n",
+		"header_size":        "TAMAÑO",
+		"header_path":        "RUTA",
+		"delete_warning":     "\nADVERTENCIA: ¿Estás seguro de que quieres ELIMINAR estos %d archivos?\nEsta acción es irreversible. Escribe '%s' (mayúsculas) para confirmar: ",
+		"delete_confirm_key": "SI",
+		"deleting":           "\nEliminando archivos...",
+		"deleted":            "Eliminado: %s\n",
+		"delete_error":       "Error al eliminar '%s': %v\n",
+		"delete_complete":    "\nOperación completada. %d archivos eliminados.\n",
+		"cancelled":          "Operación cancelada.",
+		"delete_group_error": "Error: La opción -delete no está permitida en modo agrupación (-group) por seguridad.",
+		"confirm_prompt":     "Escribe '%s' para confirmar: ",
+	},
+}
+
+func getMsg(key string, args ...interface{}) string {
+	langMap, ok := messages[currentLang]
+	if !ok {
+		langMap = messages["en"]
+	}
+	msg, ok := langMap[key]
+	if !ok {
+		return key
+	}
+	if len(args) > 0 {
+		return fmt.Sprintf(msg, args...)
+	}
+	return msg
+}
+
+func loadConfig() {
+	file, err := os.Open("config.json")
+	if err != nil {
+		// If config file doesn't exist, default to English
+		return
+	}
+	defer file.Close()
+
+	var config Config
+	decoder := json.NewDecoder(file)
+	err = decoder.Decode(&config)
+	if err == nil && config.Language != "" {
+		if _, ok := messages[config.Language]; ok {
+			currentLang = config.Language
+		}
+	}
+}
 
 // --- Min-Heap Implementation for Top-N Files ---
 
@@ -61,17 +153,28 @@ func formatBytes(b int64) string {
 }
 
 func main() {
+	// Load config first to determine language
+	loadConfig()
+
 	// Flags
-	dirPtr := flag.String("path", ".", "Directorio a analizar")
-	nPtr := flag.Int("n", 10, "Número de items a mostrar")
-	groupPtr := flag.Bool("group", false, "Agrupar por carpetas (suma el tamaño total)")
-	extPtr := flag.String("ext", "", "Filtrar por extensión (separadas por coma, ej: .log,.mp4)")
+	dirPtr := flag.String("path", ".", "Directory to analyze")
+	nPtr := flag.Int("n", 10, "Number of items to show")
+	groupPtr := flag.Bool("group", false, "Group by folder (sums total size)")
+	extPtr := flag.String("ext", "", "Filter by extension (comma separated, e.g., .log,.mp4)")
+	deletePtr := flag.Bool("delete", false, "Delete found files (with safety confirmation)")
 	flag.Parse()
 
 	rootDir := *dirPtr
 	topN := *nPtr
 	groupByFolder := *groupPtr
 	extensions := *extPtr
+	shouldDelete := *deletePtr
+
+	// Safety check: Don't allow delete with group mode (too risky for now)
+	if shouldDelete && groupByFolder {
+		fmt.Fprintln(os.Stderr, getMsg("delete_group_error"))
+		os.Exit(1)
+	}
 
 	// Parse extensions into a map for O(1) lookup
 	allowedExts := make(map[string]bool)
@@ -85,15 +188,15 @@ func main() {
 	// Validation
 	info, err := os.Stat(rootDir)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "Error accediendo a '%s': %v\n", rootDir, err)
+		fmt.Fprintf(os.Stderr, getMsg("error_access", rootDir, err))
 		os.Exit(1)
 	}
 	if !info.IsDir() {
-		fmt.Fprintf(os.Stderr, "'%s' no es un directorio\n", rootDir)
+		fmt.Fprintf(os.Stderr, getMsg("not_dir", rootDir))
 		os.Exit(1)
 	}
 
-	fmt.Printf("Analizando '%s'...\n", rootDir)
+	fmt.Printf(getMsg("analyzing", rootDir))
 	startTime := time.Now()
 
 	// Data Structures
@@ -145,14 +248,14 @@ func main() {
 	})
 
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "Error al recorrer: %v\n", err)
+		fmt.Fprintf(os.Stderr, getMsg("error_walk", err))
 	}
 
 	duration := time.Since(startTime)
-	fmt.Printf("\n--- Reporte Final ---\n")
-	fmt.Printf("Archivos escaneados: %d\n", fileCount)
-	fmt.Printf("Tamaño total: %s\n", formatBytes(totalSize))
-	fmt.Printf("Tiempo: %s\n\n", duration)
+	fmt.Printf(getMsg("report_header"))
+	fmt.Printf(getMsg("scanned_files", fileCount))
+	fmt.Printf(getMsg("total_size", formatBytes(totalSize)))
+	fmt.Printf(getMsg("time", duration))
 
 	if groupByFolder {
 		// Convert map to slice for sorting
@@ -171,8 +274,8 @@ func main() {
 			limit = len(folders)
 		}
 
-		fmt.Printf("Top %d Carpetas más pesadas:\n", limit)
-		fmt.Printf("%-12s %s\n", "TAMAÑO", "RUTA")
+		fmt.Printf(getMsg("top_folders", limit))
+		fmt.Printf("%-12s %s\n", getMsg("header_size"), getMsg("header_path"))
 		fmt.Println(strings.Repeat("-", 60))
 		for i := 0; i < limit; i++ {
 			fmt.Printf("%-12s %s\n", formatBytes(folders[i].Size), folders[i].Path)
@@ -189,11 +292,37 @@ func main() {
 			return files[i].Size > files[j].Size
 		})
 
-		fmt.Printf("Top %d Archivos más pesados:\n", len(files))
-		fmt.Printf("%-12s %s\n", "TAMAÑO", "RUTA")
+		fmt.Printf(getMsg("top_files", len(files)))
+		fmt.Printf("%-12s %s\n", getMsg("header_size"), getMsg("header_path"))
 		fmt.Println(strings.Repeat("-", 60))
 		for _, f := range files {
 			fmt.Printf("%-12s %s\n", formatBytes(f.Size), f.Path)
+		}
+
+		if shouldDelete && len(files) > 0 {
+			reader := bufio.NewReader(os.Stdin)
+			confirmKey := getMsg("delete_confirm_key")
+			fmt.Printf(getMsg("delete_warning", len(files), confirmKey))
+
+			confirmation, _ := reader.ReadString('\n')
+			confirmation = strings.TrimSpace(confirmation)
+
+			if confirmation == confirmKey {
+				fmt.Println(getMsg("deleting"))
+				deletedCount := 0
+				for _, f := range files {
+					err := os.Remove(f.Path)
+					if err != nil {
+						fmt.Printf(getMsg("delete_error", f.Path, err))
+					} else {
+						fmt.Printf(getMsg("deleted", f.Path))
+						deletedCount++
+					}
+				}
+				fmt.Printf(getMsg("delete_complete", deletedCount))
+			} else {
+				fmt.Println(getMsg("cancelled"))
+			}
 		}
 	}
 }

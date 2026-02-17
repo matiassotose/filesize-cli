@@ -52,3 +52,30 @@ Group by folder (sums the size of direct files):
 ```bash
 ./filesize-cli -group
 ```
+
+### Delete Files (New!)
+
+To delete the files found (works in combination with `-ext` and `-n`):
+```bash
+./filesize-cli -ext .csv -n 10 -delete
+```
+**Note:** The command will show the list of files to be deleted and ask for explicit confirmation (type "YES" in uppercase) before deleting anything.
+*This option is not available in `-group` mode for safety.*
+
+## Configuration (Language)
+
+You can change the language (English/Spanish) by creating a `config.json` file in the same directory as the executable.
+
+Default (`config.json`):
+```json
+{
+  "language": "en"
+}
+```
+
+To switch to Spanish:
+```json
+{
+  "language": "es"
+}
+```

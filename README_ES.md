@@ -50,3 +50,30 @@ Agrupar por carpetas (suma el tamaño de archivos directos):
 ```bash
 ./filesize-cli -group
 ```
+
+### Eliminar Archivos (¡Nuevo!)
+
+Para eliminar los archivos encontrados (funciona en combinación con `-ext` y `-n`):
+```bash
+./filesize-cli -ext .csv -n 10 -delete
+```
+**Nota:** El comando mostrará la lista de archivos que se van a eliminar y pedirá una confirmación explícita (escribir "SI" en mayúsculas) antes de borrar nada.
+*Esta opción no está disponible en modo `-group` por seguridad.*
+
+## Configuración (Idioma)
+
+Puedes cambiar el idioma (Inglés/Español) creando un archivo `config.json` en el mismo directorio que el ejecutable.
+
+Por defecto (`config.json`):
+```json
+{
+  "language": "en"
+}
+```
+
+Para cambiar a Español:
+```json
+{
+  "language": "es"
+}
+```
