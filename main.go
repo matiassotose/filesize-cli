@@ -122,6 +122,7 @@ func main() {
 	// Flags
 	dirPtr := flag.String("path", ".", "Directory to analyze")
 	nPtr := flag.Int("n", 10, "Number of items to show")
+	allPtr := flag.Bool("all", false, "Process all files (ignores -n)")
 	groupPtr := flag.Bool("group", false, "Group by folder (sums total size)")
 	extPtr := flag.String("ext", "", "Filter by extension (comma separated, e.g., .log,.mp4)")
 	deletePtr := flag.Bool("delete", false, "Delete found files (with safety confirmation)")
@@ -129,6 +130,7 @@ func main() {
 
 	rootDir := *dirPtr
 	topN := *nPtr
+	processAll := *allPtr
 	groupByFolder := *groupPtr
 	extensions := *extPtr
 	shouldDelete := *deletePtr
@@ -164,8 +166,11 @@ func main() {
 
 	// Data Structures
 	fileHeap := &FileHeap{}
-	heap.Init(fileHeap)
+	if !processAll {
+		heap.Init(fileHeap)
+	}
 
+	var allFiles []FileItem
 	folderMap := make(map[string]int64)
 	var totalSize int64
 	var fileCount int64
@@ -198,12 +203,16 @@ func main() {
 				dirPath := filepath.Dir(path)
 				folderMap[dirPath] += size
 			} else {
-				// Logic for Top-N Files using Min-Heap
-				if fileHeap.Len() < topN {
-					heap.Push(fileHeap, FileItem{Path: path, Size: size})
-				} else if size > (*fileHeap)[0].Size {
-					heap.Pop(fileHeap)
-					heap.Push(fileHeap, FileItem{Path: path, Size: size})
+				if processAll {
+					allFiles = append(allFiles, FileItem{Path: path, Size: size})
+				} else {
+					// Logic for Top-N Files using Min-Heap
+					if fileHeap.Len() < topN {
+						heap.Push(fileHeap, FileItem{Path: path, Size: size})
+					} else if size > (*fileHeap)[0].Size {
+						heap.Pop(fileHeap)
+						heap.Push(fileHeap, FileItem{Path: path, Size: size})
+					}
 				}
 			}
 		}
@@ -233,7 +242,9 @@ func main() {
 		})
 
 		limit := topN
-		if len(folders) < limit {
+		if processAll {
+			limit = len(folders)
+		} else if len(folders) < limit {
 			limit = len(folders)
 		}
 
@@ -245,15 +256,24 @@ func main() {
 		}
 
 	} else {
-		// Extract from Heap and Sort Descending
-		files := make([]FileItem, 0, fileHeap.Len())
-		for fileHeap.Len() > 0 {
-			files = append(files, heap.Pop(fileHeap).(FileItem))
+		var files []FileItem
+
+		if processAll {
+			files = allFiles
+			// Sort Descending
+			sort.Slice(files, func(i, j int) bool {
+				return files[i].Size > files[j].Size
+			})
+		} else {
+			// Extract from Heap and Sort Descending
+			files = make([]FileItem, 0, fileHeap.Len())
+			for fileHeap.Len() > 0 {
+				files = append(files, heap.Pop(fileHeap).(FileItem))
+			}
+			sort.Slice(files, func(i, j int) bool {
+				return files[i].Size > files[j].Size
+			})
 		}
-		// The heap pops the smallest first (Min-Heap), so we reverse to get Descending order
-		sort.Slice(files, func(i, j int) bool {
-			return files[i].Size > files[j].Size
-		})
 
 		fmt.Printf(getMsg("top_files", len(files)))
 		fmt.Printf("%-12s %s\n", getMsg("header_size"), getMsg("header_path"))
@@ -263,6 +283,7 @@ func main() {
 		}
 
 		if shouldDelete && len(files) > 0 {
+
 			reader := bufio.NewReader(os.Stdin)
 			confirmKey := getMsg("delete_confirm_key")
 			fmt.Printf(getMsg("delete_warning", len(files), confirmKey))

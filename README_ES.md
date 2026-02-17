@@ -57,6 +57,12 @@ Para eliminar los archivos encontrados (funciona en combinación con `-ext` y `-
 ```bash
 ./filesize-cli -ext .csv -n 10 -delete
 ```
+
+Para buscar y eliminar **TODOS** los archivos coincidentes (ignorando el límite top-N):
+```bash
+./filesize-cli -ext .csv -all -delete
+```
+
 **Nota:** El comando mostrará la lista de archivos que se van a eliminar y pedirá una confirmación explícita (escribir "SI" en mayúsculas) antes de borrar nada.
 *Esta opción no está disponible en modo `-group` por seguridad.*
 

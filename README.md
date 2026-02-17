@@ -59,6 +59,11 @@ To delete the files found (works in combination with `-ext` and `-n`):
 ```bash
 ./filesize-cli -ext .csv -n 10 -delete
 ```
+
+To find and delete **ALL** matching files (ignoring the top-N limit):
+```bash
+./filesize-cli -ext .csv -all -delete
+```
 **Note:** The command will show the list of files to be deleted and ask for explicit confirmation (type "YES" in uppercase) before deleting anything.
 *This option is not available in `-group` mode for safety.*
 
