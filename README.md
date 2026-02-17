@@ -1,0 +1,42 @@
+# Go Filesize CLI
+
+A lightweight, zero-dependency command-line tool to analyze disk usage, written in Go.
+
+## Algoritmos y Decisiones de Diseño
+
+Para cumplir con el objetivo de ser "lo más ligero y rápido posible", se han seleccionado los siguientes algoritmos y estructuras de datos:
+
+1.  **Min-Heap (Montículo de Mínimos) para Top-N**:
+    *   **Por qué**: En lugar de almacenar todos los archivos en memoria y ordenarlos al final ($O(M \log M)$), mantenemos una estructura de montículo de tamaño fijo $N$ (ej. 10 elementos).
+    *   **Complejidad**: $O(M \log N)$ en tiempo, $O(1)$ en memoria auxiliar (solo guardamos N elementos). Esto permite escanear millones de archivos con un consumo de RAM despreciable.
+
+2.  **Streaming Traversal (`filepath.WalkDir`)**:
+    *   **Por qué**: La función `WalkDir` de Go evita llamadas al sistema `lstat` innecesarias al reutilizar la información del directorio (`DirEntry`). Es significativamente más rápida y ligera que la antigua `filepath.Walk` o implementaciones recursivas manuales.
+    *   **Memoria**: Uso de stack mínimo y constante, evitando la recursión profunda que podría desbordar la pila en sistemas de archivos muy profundos.
+
+3.  **Agrupación Hash-Map (`map[string]int64`)**:
+    *   **Por qué**: Para agrupar por carpetas, utilizamos un mapa hash para acumular tamaños en tiempo real.
+    *   **Eficiencia**: Inserción y actualización en tiempo constante $O(1)$. Solo se almacenan las rutas de los directorios que contienen archivos, optimizando el uso de memoria frente a árboles de objetos completos.
+
+## Uso
+
+### Compilar
+```bash
+go build -o filesize-cli main.go
+```
+
+### Ejecutar
+Analizar el directorio actual (top 10 archivos):
+```bash
+./filesize-cli
+```
+
+Analizar una ruta específica y mostrar top 20:
+```bash
+./filesize-cli -path /var/log -n 20
+```
+
+Agrupar por carpetas (suma el tamaño de archivos directos):
+```bash
+./filesize-cli -group
+```

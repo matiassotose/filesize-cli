@@ -1,0 +1,11 @@
+# Binaries
+go-filesize-cli
+*.exe
+*.test
+*.out
+
+# Logs
+*.log
+
+# OS
+.DS_Store
