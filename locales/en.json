@@ -19,5 +19,8 @@
   "delete_complete": "\nOperation complete. %d files deleted.\n",
   "cancelled": "Operation cancelled.",
   "delete_group_error": "Error: The -delete option is not allowed in group mode (-group) for safety.",
-  "confirm_prompt": "Type '%s' to confirm: "
+  "confirm_prompt": "Type '%s' to confirm: ",
+  "view_all_prompt": "View all files?",
+  "and": "and",
+  "more_files": "more files..."
 }

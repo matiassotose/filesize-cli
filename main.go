@@ -4,9 +4,11 @@ import (
 	"bufio"
 	"container/heap"
 	"embed"
+	"encoding/gob"
 	"encoding/json"
 	"flag"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -165,12 +167,27 @@ func main() {
 	startTime := time.Now()
 
 	// Data Structures
+	// Always use Heap for summary/preview, even in -all mode
 	fileHeap := &FileHeap{}
-	if !processAll {
-		heap.Init(fileHeap)
+	heap.Init(fileHeap)
+
+	// For -all mode, use a temporary file instead of RAM slice
+	var tempFile *os.File
+	var encoder *gob.Encoder
+
+	if processAll {
+		var err error
+		tempFile, err = os.CreateTemp("", "filesize-cli-*.tmp")
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "Error creating temp file: %v\n", err)
+			os.Exit(1)
+		}
+		defer os.Remove(tempFile.Name()) // Clean up on exit
+		defer tempFile.Close()
+
+		encoder = gob.NewEncoder(tempFile)
 	}
 
-	var allFiles []FileItem
 	folderMap := make(map[string]int64)
 	var totalSize int64
 	var fileCount int64
@@ -203,15 +220,20 @@ func main() {
 				dirPath := filepath.Dir(path)
 				folderMap[dirPath] += size
 			} else {
+				// Always maintain Top-N heap for summary
+				if fileHeap.Len() < topN {
+					heap.Push(fileHeap, FileItem{Path: path, Size: size})
+				} else if size > (*fileHeap)[0].Size {
+					heap.Pop(fileHeap)
+					heap.Push(fileHeap, FileItem{Path: path, Size: size})
+				}
+
+				// If processAll, spill to disk
 				if processAll {
-					allFiles = append(allFiles, FileItem{Path: path, Size: size})
-				} else {
-					// Logic for Top-N Files using Min-Heap
-					if fileHeap.Len() < topN {
-						heap.Push(fileHeap, FileItem{Path: path, Size: size})
-					} else if size > (*fileHeap)[0].Size {
-						heap.Pop(fileHeap)
-						heap.Push(fileHeap, FileItem{Path: path, Size: size})
+					err := encoder.Encode(FileItem{Path: path, Size: size})
+					if err != nil {
+						fmt.Fprintf(os.Stderr, "Error writing to temp file: %v\n", err)
+						return err
 					}
 				}
 			}
@@ -256,37 +278,58 @@ func main() {
 		}
 
 	} else {
-		var files []FileItem
-
-		if processAll {
-			files = allFiles
-			// Sort Descending
-			sort.Slice(files, func(i, j int) bool {
-				return files[i].Size > files[j].Size
-			})
-		} else {
-			// Extract from Heap and Sort Descending
-			files = make([]FileItem, 0, fileHeap.Len())
-			for fileHeap.Len() > 0 {
-				files = append(files, heap.Pop(fileHeap).(FileItem))
-			}
-			sort.Slice(files, func(i, j int) bool {
-				return files[i].Size > files[j].Size
-			})
+		// Extract from Heap and Sort Descending for Preview
+		// Note: Even in -all mode, we first show the Top-N from heap as a summary.
+		previewFiles := make([]FileItem, 0, fileHeap.Len())
+		for fileHeap.Len() > 0 {
+			previewFiles = append(previewFiles, heap.Pop(fileHeap).(FileItem))
 		}
+		// Sort Descending
+		sort.Slice(previewFiles, func(i, j int) bool {
+			return previewFiles[i].Size > previewFiles[j].Size
+		})
 
-		fmt.Printf(getMsg("top_files", len(files)))
+		fmt.Printf(getMsg("top_files", len(previewFiles)))
 		fmt.Printf("%-12s %s\n", getMsg("header_size"), getMsg("header_path"))
 		fmt.Println(strings.Repeat("-", 60))
-		for _, f := range files {
+		for _, f := range previewFiles {
 			fmt.Printf("%-12s %s\n", formatBytes(f.Size), f.Path)
 		}
 
-		if shouldDelete && len(files) > 0 {
+		if processAll && fileCount > int64(topN) {
+			fmt.Printf("... %s %d %s\n", getMsg("and"), fileCount-int64(topN), getMsg("more_files"))
+		}
 
+		if shouldDelete && fileCount > 0 {
 			reader := bufio.NewReader(os.Stdin)
+
+			// Optional: View all files
+			if processAll && fileCount > int64(topN) {
+				fmt.Printf("\n%s (y/N): ", getMsg("view_all_prompt"))
+				viewAllConf, _ := reader.ReadString('\n')
+				if strings.TrimSpace(strings.ToLower(viewAllConf)) == "y" {
+					// Read from temp file and print
+					tempFile.Seek(0, 0) // Rewind
+					decoder := gob.NewDecoder(tempFile)
+					fmt.Println("\n--- All Files ---")
+					for {
+						var item FileItem
+						err := decoder.Decode(&item)
+						if err == io.EOF {
+							break
+						}
+						if err != nil {
+							fmt.Printf("Error reading temp: %v\n", err)
+							break
+						}
+						fmt.Printf("%-12s %s\n", formatBytes(item.Size), item.Path)
+					}
+					fmt.Println("-----------------")
+				}
+			}
+
 			confirmKey := getMsg("delete_confirm_key")
-			fmt.Printf(getMsg("delete_warning", len(files), confirmKey))
+			fmt.Printf(getMsg("delete_warning", fileCount, confirmKey))
 
 			confirmation, _ := reader.ReadString('\n')
 			confirmation = strings.TrimSpace(confirmation)
@@ -294,15 +337,44 @@ func main() {
 			if confirmation == confirmKey {
 				fmt.Println(getMsg("deleting"))
 				deletedCount := 0
-				for _, f := range files {
-					err := os.Remove(f.Path)
-					if err != nil {
-						fmt.Printf(getMsg("delete_error", f.Path, err))
-					} else {
-						fmt.Printf(getMsg("deleted", f.Path))
-						deletedCount++
+
+				if processAll {
+					// Delete from temp file list
+					tempFile.Seek(0, 0) // Rewind
+					decoder := gob.NewDecoder(tempFile)
+					for {
+						var item FileItem
+						err := decoder.Decode(&item)
+						if err == io.EOF {
+							break
+						}
+						if err != nil {
+							break
+						}
+
+						delErr := os.Remove(item.Path)
+						if delErr != nil {
+							fmt.Printf(getMsg("delete_error", item.Path, delErr))
+						} else {
+							// Optional: Don't spam stdout for millions of files, maybe progress dot?
+							// For now keep verbose as requested.
+							fmt.Printf(getMsg("deleted", item.Path))
+							deletedCount++
+						}
+					}
+				} else {
+					// Delete from heap preview list
+					for _, f := range previewFiles {
+						err := os.Remove(f.Path)
+						if err != nil {
+							fmt.Printf(getMsg("delete_error", f.Path, err))
+						} else {
+							fmt.Printf(getMsg("deleted", f.Path))
+							deletedCount++
+						}
 					}
 				}
+
 				fmt.Printf(getMsg("delete_complete", deletedCount))
 			} else {
 				fmt.Println(getMsg("cancelled"))

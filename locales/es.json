@@ -19,5 +19,8 @@
   "delete_complete": "\nOperación completada. %d archivos eliminados.\n",
   "cancelled": "Operación cancelada.",
   "delete_group_error": "Error: La opción -delete no está permitida en modo agrupación (-group) por seguridad.",
-  "confirm_prompt": "Escribe '%s' para confirmar: "
+  "confirm_prompt": "Escribe '%s' para confirmar: ",
+  "view_all_prompt": "¿Ver todos los archivos?",
+  "and": "y",
+  "more_files": "archivos más..."
 }
